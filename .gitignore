@@ -1,0 +1,48 @@
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.vite/
+/dist/
+/build/
+
+# Vite env files
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+venv/
+env/
+.venv/
+python-env/
+.pytest_cache/
+
+# Tauri / Rust
+src-tauri/target/
+**/target/
+**/*.rs.bk
+
+# Local data and generated files
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+*.log
+
+# Editor / OS files
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+*.DS_Store
+Thumbs.db
+desktop.ini
