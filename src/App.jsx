@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
-  BookOpen,
-  Check,
   ChevronLeft,
   ChevronRight,
-  Flame,
   Pencil,
   Play,
   Plus,
   Search,
   Sparkles,
-  Trophy,
   Trash2,
 } from "lucide-react";
 
@@ -32,9 +27,46 @@ function normalizeState(payload) {
   return payload || emptyState;
 }
 
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? "http://127.0.0.1:8000";
+
+async function request(path, options = {}) {
+  const response = await fetch(`${BACKEND_URL}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(text || `Backend error ${response.status}`);
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  return response.json();
+}
+
+async function loadState() {
+  const [questions, progress] = await Promise.all([
+    request("/questions"),
+    request("/progress"),
+  ]);
+
+  return {
+    questions,
+    progress: {
+      ...progress,
+      xp_needed: progress.level * 100,
+    },
+  };
+}
+
 export default function App() {
   const [state, setState] = useState(emptyState);
-  const [page, setPage] = useState("perfil");
   const [search, setSearch] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -54,7 +86,7 @@ export default function App() {
   }, []);
 
   async function refresh() {
-    const payload = await invoke("load_state");
+    const payload = await loadState();
     setState(normalizeState(payload));
   }
 
@@ -72,15 +104,17 @@ export default function App() {
     }
 
     if (editingId) {
-      await invoke("update_question", {
-        questionId: editingId,
-        question,
-        answer,
+      await request(`/questions/${editingId}`, {
+        method: "PUT",
+        body: JSON.stringify({ question, answer }),
       });
       toast("Carta atualizada.");
     } else {
-      await invoke("add_question", { question, answer });
-      toast("+10 XP - carta criada.");
+      await request("/questions", {
+        method: "POST",
+        body: JSON.stringify({ question, answer }),
+      });
+      toast("Carta criada.");
     }
 
     setQuestion("");
@@ -90,8 +124,8 @@ export default function App() {
   }
 
   async function deleteCard(questionId) {
-    await invoke("delete_question", { questionId });
-    toast("Carta excluida.");
+    await request(`/questions/${questionId}`, { method: "DELETE" });
+    toast("Carta excluída.");
     await refresh();
   }
 
@@ -99,7 +133,6 @@ export default function App() {
     setEditingId(card.id);
     setQuestion(card.question);
     setAnswer(card.answer);
-    setPage("cartas");
   }
 
   function startSession() {
@@ -115,7 +148,6 @@ export default function App() {
       review: 0,
       streak: 0,
     });
-    setPage("estudo");
   }
 
   function moveCard(direction) {
@@ -129,13 +161,25 @@ export default function App() {
 
   async function mark(kind) {
     const card = session.cards[session.index];
-    if (!card || !session.answerVisible) return;
+    if (!card) {
+      toast("Inicie uma sessão para responder cartas.");
+      return;
+    }
+
+    if (!session.answerVisible) {
+      toast("Vire a carta antes de marcar.");
+      return;
+    }
 
     if (kind === "correct") {
       const streak = session.streak + 1;
-      await invoke("record_correct_answer", {
-        questionId: card.id,
-        streak,
+      await request(`/questions/${card.id}/mastered`, {
+        method: "POST",
+        body: JSON.stringify({ mastered: true }),
+      });
+      await request("/progress/record_correct", {
+        method: "POST",
+        body: JSON.stringify({ streak }),
       });
       setSession((current) => ({
         ...current,
@@ -144,9 +188,15 @@ export default function App() {
         index: (current.index + 1) % current.cards.length,
         answerVisible: false,
       }));
-      toast(`+15 XP - sequencia ${streak}.`);
+      toast("Acertou!");
     } else {
-      await invoke("record_review_answer", { questionId: card.id });
+      await request(`/questions/${card.id}/mastered`, {
+        method: "POST",
+        body: JSON.stringify({ mastered: false }),
+      });
+      await request("/progress/record_review", {
+        method: "POST",
+      });
       setSession((current) => ({
         ...current,
         review: current.review + 1,
@@ -154,7 +204,7 @@ export default function App() {
         index: (current.index + 1) % current.cards.length,
         answerVisible: false,
       }));
-      toast("+5 XP - revisar depois.");
+      toast("Revisar!");
     }
     await refresh();
   }
@@ -167,36 +217,26 @@ export default function App() {
     );
   }, [search, state.questions]);
 
-  const masteredCount = state.questions.filter((card) => card.mastered).length;
   const xpNeeded = state.progress.xp_needed || state.progress.level * 100;
   const xpPercent = Math.min(100, Math.round((state.progress.xp / xpNeeded) * 100));
   const currentCard = session.cards[session.index];
 
   return (
     <main className="app-shell">
-      <Topbar page={page} setPage={setPage} search={search} setSearch={setSearch} />
+      <Header onStart={startSession} onRefresh={refresh} cardsCount={state.questions.length} />
 
       <section className="page">
-        <ProfileHero
-          progress={state.progress}
-          cardsCount={state.questions.length}
-          masteredCount={masteredCount}
-          xpPercent={xpPercent}
-          onStart={startSession}
-          onCards={() => setPage("cartas")}
-        />
-
-        {page === "perfil" && (
-          <Dashboard
-            questions={state.questions}
-            masteredCount={masteredCount}
+        <div className="app-grid">
+          <StudyPanel
+            currentCard={currentCard}
+            session={session}
             startSession={startSession}
-            goCards={() => setPage("cartas")}
+            moveCard={moveCard}
+            mark={mark}
+            setSession={setSession}
           />
-        )}
 
-        {page === "cartas" && (
-          <CardsPage
+          <CardManager
             answer={answer}
             deleteCard={deleteCard}
             editCard={editCard}
@@ -204,22 +244,12 @@ export default function App() {
             filteredQuestions={filteredQuestions}
             question={question}
             saveCard={saveCard}
+            search={search}
             setAnswer={setAnswer}
-            setEditingId={setEditingId}
             setQuestion={setQuestion}
+            setSearch={setSearch}
           />
-        )}
-
-        {page === "estudo" && (
-          <StudyPage
-            currentCard={currentCard}
-            mark={mark}
-            moveCard={moveCard}
-            session={session}
-            setSession={setSession}
-            startSession={startSession}
-          />
-        )}
+        </div>
       </section>
 
       <div className={`toast ${notice ? "show" : ""}`}>{notice}</div>
@@ -227,160 +257,87 @@ export default function App() {
   );
 }
 
-function Topbar({ page, setPage, search, setSearch }) {
-  const nav = [
-    ["perfil", "Inicio"],
-    ["cartas", "Cartas"],
-    ["estudo", "Estudo"],
-    ["roadmap", "Roadmaps"],
-    ["ranking", "Ranking"],
-  ];
-
+function Header({ onStart, onRefresh, cardsCount }) {
   return (
     <header className="topbar">
       <div className="brand-mark">FT</div>
       <div className="brand-name">
         Flash<span>Tudy</span>
       </div>
-      <nav className="nav-links">
-        {nav.map(([key, label]) => (
-          <button
-            className={page === key ? "active" : ""}
-            key={key}
-            onClick={() => key === "roadmap" || key === "ranking" ? null : setPage(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      <label className="search-box">
-        <Search size={16} />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Buscar carta..."
-        />
-      </label>
-      <button className="mini-pill">
-        <Flame size={15} fill="currentColor" />
-        0
-      </button>
-      <button className="profile-pill">PH</button>
+      <div className="header-actions">
+        <button className="secondary" onClick={onRefresh}>
+          Atualizar
+        </button>
+        <button className="primary" onClick={onStart}>
+          <Play size={16} fill="currentColor" />
+          Estudar
+        </button>
+      </div>
+      <div className="header-stats">
+        <span className="stat-pill">Cartas: {cardsCount}</span>
+      </div>
     </header>
   );
 }
 
-function ProfileHero({ progress, cardsCount, masteredCount, xpPercent, onStart, onCards }) {
-  const metrics = [
-    ["streak", progress.best_streak, "dias de streak"],
-    ["xp", progress.xp, "XP atual"],
-    ["rank", `#${Math.max(225 - masteredCount * 3, 1)}`, "no ranking local"],
-    ["cards", cardsCount, "cartas criadas"],
-    ["done", masteredCount, "cartas dominadas"],
-  ];
+function StudyPanel({ currentCard, session, startSession, moveCard, mark, setSession }) {
+  const body = currentCard
+    ? session.answerVisible
+      ? currentCard.answer
+      : currentCard.question
+    : "Clique em iniciar para abrir uma sessão de estudo.";
 
   return (
-    <section className="profile-card">
-      <div className="blue-cover" />
-      <div className="profile-main">
-        <div className="avatar">PH</div>
-        <div className="profile-copy">
-          <div className="profile-row">
-            <h1>Pedro Henrique</h1>
-            <span>Nivel {progress.level}</span>
+    <section className="study-panel">
+      <Panel title="Estudo rápido">
+        <div className="session-bar">
+          <span>{session.cards.length ? `Carta ${session.index + 1} de ${session.cards.length}` : "Nenhuma sessão ativa"}</span>
+          <strong>{session.correct} acertos</strong>
+          <strong>{session.review} revisões</strong>
+          <strong>{session.streak} streak</strong>
+        </div>
+
+        <article className={`focus-card ${session.answerVisible ? "answer" : ""}`}>
+          <span>{session.answerVisible ? "Resposta" : "Pergunta"}</span>
+          <p>{body}</p>
+        </article>
+
+        <div className="study-actions">
+          <div className="study-actions-row">
+            <button className="secondary" onClick={() => moveCard(-1)}>
+              <ChevronLeft size={16} />
+              Anterior
+            </button>
+            <button
+              className="primary"
+              onClick={() =>
+                currentCard
+                  ? setSession((current) => ({ ...current, answerVisible: !current.answerVisible }))
+                  : startSession()
+              }
+            >
+              {currentCard ? "Virar carta" : "Iniciar"}
+            </button>
+            <button className="secondary" onClick={() => moveCard(1)}>
+              Próxima
+              <ChevronRight size={16} />
+            </button>
           </div>
-          <p>@flashtudy</p>
-          <div className="xp-track">
-            <div style={{ width: `${xpPercent}%` }} />
+          <div className="study-actions-row bottom-actions">
+            <button className="success" onClick={() => mark("correct")}> 
+              Acertou
+            </button>
+            <button className="warning" onClick={() => mark("review")}> 
+              Revisar
+            </button>
           </div>
         </div>
-        <div className="hero-actions">
-          <button className="secondary" onClick={onCards}>
-            <Plus size={16} />
-            Nova carta
-          </button>
-          <button className="primary" onClick={onStart}>
-            <Play size={16} fill="currentColor" />
-            Estudar
-          </button>
-        </div>
-      </div>
-      <div className="metric-strip">
-        {metrics.map(([key, value, label]) => (
-          <div className="metric-cell" key={key}>
-            <strong>{value}</strong>
-            <small>{label}</small>
-          </div>
-        ))}
-      </div>
+      </Panel>
     </section>
   );
 }
 
-function Dashboard({ questions, masteredCount, startSession, goCards }) {
-  const recent = questions.slice(-3).reverse();
-
-  return (
-    <div className="dashboard-grid">
-      <aside className="left-column">
-        <Panel title="Sobre">
-          <p className="muted">Seu painel de revisao DP-900, com cartas curtas e pratica rapida.</p>
-        </Panel>
-        <Panel title="Informacoes">
-          <InfoLine label="USUARIO" value="@flashtudy" />
-          <InfoLine label="MEMBRO DESDE" value="Julho de 2026" />
-          <InfoLine label="OBJETIVO" value="DP-900" />
-          <InfoLine label="CARTAS DOMINADAS" value={`${masteredCount}`} />
-        </Panel>
-      </aside>
-
-      <section className="right-column">
-        <Panel title="Conquistas">
-          <div className="achievement-card">
-            <div className="achievement-icon">
-              <Trophy size={24} />
-            </div>
-            <strong>Primeiros passos</strong>
-            <span>Conclua sua primeira sessao</span>
-          </div>
-        </Panel>
-
-        <Panel title="Atividade recente">
-          <div className="activity-list">
-            {recent.length ? (
-              recent.map((card) => (
-                <div className="activity-item" key={card.id}>
-                  <span className={card.mastered ? "status good" : "status blue"}>
-                    {card.mastered ? <Check size={17} /> : <BookOpen size={17} />}
-                  </span>
-                  <div>
-                    <strong>{card.mastered ? "Dominou" : "Criou"} uma carta</strong>
-                    <p>{card.question.split("\n")[0]}</p>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted">Crie sua primeira carta para aparecer atividade aqui.</p>
-            )}
-          </div>
-        </Panel>
-
-        <div className="quick-actions">
-          <button className="primary" onClick={startSession}>
-            <Play size={16} fill="currentColor" />
-            Comecar sessao
-          </button>
-          <button className="secondary" onClick={goCards}>
-            <Plus size={16} />
-            Adicionar cartas
-          </button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function CardsPage({
+function CardManager({
   answer,
   deleteCard,
   editCard,
@@ -388,12 +345,13 @@ function CardsPage({
   filteredQuestions,
   question,
   saveCard,
+  search,
   setAnswer,
-  setEditingId,
   setQuestion,
+  setSearch,
 }) {
   return (
-    <div className="cards-layout">
+    <section className="cards-manager">
       <Panel title={editingId ? "Editar carta" : "Nova carta"}>
         <form className="card-form" onSubmit={saveCard}>
           <textarea
@@ -409,13 +367,12 @@ function CardsPage({
           <div className="form-actions">
             <button className="primary" type="submit">
               <Sparkles size={16} />
-              {editingId ? "Salvar" : "Criar carta"}
+              {editingId ? "Salvar" : "Adicionar carta"}
             </button>
             <button
               className="secondary"
               type="button"
               onClick={() => {
-                setEditingId(null);
                 setQuestion("");
                 setAnswer("");
               }}
@@ -426,80 +383,41 @@ function CardsPage({
         </form>
       </Panel>
 
-      <div className="card-list">
-        {filteredQuestions.map((card) => (
-          <article className="study-card" key={card.id}>
-            <div className="study-card-top">
-              <span className={card.mastered ? "badge good" : "badge"}>{card.mastered ? "Dominada" : "Em estudo"}</span>
-              <div>
-                <button className="icon-button" onClick={() => editCard(card)} title="Editar">
-                  <Pencil size={16} />
-                </button>
-                <button className="icon-button danger" onClick={() => deleteCard(card.id)} title="Excluir">
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            </div>
-            <h3>{card.question}</h3>
-            <p>{card.answer}</p>
-          </article>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function StudyPage({ currentCard, mark, moveCard, session, setSession, startSession }) {
-  const body = currentCard
-    ? session.answerVisible
-      ? currentCard.answer
-      : currentCard.question
-    : "Clique em iniciar para abrir uma sessao de estudos.";
-
-  return (
-    <section className="study-layout">
-      <Panel title="Sessao">
-        <div className="session-bar">
-          <span>
-            {session.cards.length ? `Carta ${session.index + 1} de ${session.cards.length}` : "Nenhuma sessao ativa"}
-          </span>
-          <strong>{session.correct} acertos</strong>
-          <strong>{session.review} revisar</strong>
-          <strong>{session.streak} streak</strong>
+      <Panel title="Minhas cartas">
+        <label className="search-box">
+          <Search size={16} />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar carta..."
+          />
+        </label>
+        <div className="card-list">
+          {filteredQuestions.length ? (
+            filteredQuestions.map((card) => (
+              <article className="study-card" key={card.id}>
+                <div className="study-card-top">
+                  <span className={card.mastered ? "badge good" : "badge"}>
+                    {card.mastered ? "Dominada" : "Em estudo"}
+                  </span>
+                  <div>
+                    <button className="icon-button" onClick={() => editCard(card)} title="Editar">
+                      <Pencil size={16} />
+                    </button>
+                    <button className="icon-button danger" onClick={() => deleteCard(card.id)} title="Excluir">
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+                <h3>{card.question}</h3>
+                <p>{card.answer}</p>
+              </article>
+            ))
+          ) : (
+            <p className="muted">Nenhuma carta encontrada. Crie uma nova carta ao lado.</p>
+          )}
         </div>
       </Panel>
-
-      <article className={`focus-card ${session.answerVisible ? "answer" : ""}`}>
-        <span>{session.answerVisible ? "Resposta" : "Pergunta"}</span>
-        <p>{body}</p>
-      </article>
-
-      <div className="study-actions">
-        <button className="secondary" onClick={() => moveCard(-1)}>
-          <ChevronLeft size={16} />
-          Anterior
-        </button>
-        <button
-          className="primary"
-          onClick={() =>
-            currentCard
-              ? setSession((current) => ({ ...current, answerVisible: !current.answerVisible }))
-              : startSession()
-          }
-        >
-          {currentCard ? "Virar carta" : "Iniciar"}
-        </button>
-        <button className="secondary" onClick={() => moveCard(1)}>
-          Proxima
-          <ChevronRight size={16} />
-        </button>
-        <button className="success" onClick={() => mark("correct")}>
-          Acertei
-        </button>
-        <button className="warning" onClick={() => mark("review")}>
-          Revisar
-        </button>
-      </div>
     </section>
   );
 }
@@ -510,14 +428,5 @@ function Panel({ title, children }) {
       <h2>{title}</h2>
       {children}
     </section>
-  );
-}
-
-function InfoLine({ label, value }) {
-  return (
-    <div className="info-line">
-      <small>{label}</small>
-      <span>{value}</span>
-    </div>
   );
 }

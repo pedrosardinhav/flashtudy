@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, process::{Child, Command, Stdio}, sync::Mutex};
+use tauri::{Manager, WindowEvent};
 
 const XP_PER_CORRECT: u32 = 15;
 const XP_PER_REVIEW: u32 = 5;
@@ -92,6 +93,50 @@ fn load_progress_inner() -> Result<Progress, String> {
     let data = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let progress: Progress = serde_json::from_str(&data).unwrap_or_else(|_| default_progress());
     Ok(progress)
+}
+
+struct BackendHandle(Mutex<Option<Child>>);
+
+fn search_upward(start: PathBuf, levels: usize) -> Option<PathBuf> {
+    let mut current = Some(start);
+    for _ in 0..levels {
+        if let Some(dir) = current.clone() {
+            let candidate = dir.join("backend").join("flask_app.py");
+            if candidate.exists() {
+                return Some(candidate);
+            }
+            current = dir.parent().map(|p| p.to_path_buf());
+        }
+    }
+    None
+}
+
+fn find_backend_script() -> Option<PathBuf> {
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(found) = search_upward(cwd, 5) {
+            return Some(found);
+        }
+    }
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            if let Some(found) = search_upward(exe_dir.to_path_buf(), 6) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn spawn_python_backend() -> Result<Child, String> {
+    let python_cmd = if cfg!(target_os = "windows") { "python" } else { "python3" };
+    let script_path = find_backend_script().ok_or_else(|| "Unable to locate backend/flask_app.py".to_string())?;
+
+    Command::new(python_cmd)
+        .arg(script_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Failed to spawn Python backend: {}", error))
 }
 
 fn save_progress_inner(progress: &Progress) -> Result<(), String> {
@@ -201,6 +246,19 @@ fn record_review_answer(question_id: u32) -> Result<AppState, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let backend_child = spawn_python_backend().ok();
+            app.manage(BackendHandle(Mutex::new(backend_child)));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { .. } = event {
+                let app = window.app_handle();
+                if let Some(mut handle) = app.state::<BackendHandle>().0.lock().unwrap().take() {
+                    let _ = handle.kill();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             load_state,
             add_question,

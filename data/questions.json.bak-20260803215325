@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1,
+    "question": "Qual é um exemplo de Data Manipulation Language?\nA.REVOKE\nB.DISABLE\nC.INSERT\nD.GRANT",
+    "answer": "C.INSERT",
+    "mastered": true
+  },
+  {
+    "id": 2,
+    "question": "Qual implantação requer um menor número de alterações ao migrar uma solução local existente do SQL Server?\nA) Instância gerenciada do banco de dados SQL do Azure\nB) SQL Server em execução em uma máquina virtual\nC) Banco de dados SQL do Azure",
+    "answer": "B) SQL Server em execução em uma máquina virtual",
+    "mastered": true
+  },
+  {
+    "id": 3,
+    "question": "Qual afirmação a seguir é verdadeira em relação à execução do SQL Server em uma máquina virtual?\nA) É preciso instalar e manter o software do sistema de gerenciamento de banco de dados, mas os backups são automatizados.\nB) A instalação e a manutenção do software são automatizadas, mas é preciso fazer os backups.\nC) Você é responsável por toda a instalação e manutenção do software e por realizar o backup.",
+    "answer": "C) Você é responsável por toda a instalação e manutenção do software e por realizar o backup.",
+    "mastered": false
+  },
+  {
+    "id": 4,
+    "question": "Qual a afirmação a seguir sobre o banco de dados SQL do Azure é verdadeira?\nA) O escalonamento vertical não entrará em vigor até que você reinicie o banco de dados.\nB) O escalonamento horizontal não entrará em vigor até que você reinicie o banco de dados.\nC) O escalonamento vertical ou a expansão entrarão em vigor sem precisar reiniciar o banco de dados.",
+    "answer": "C) O escalonamento vertical ou a expansão entrarão em vigor sem precisar reiniciar o banco de dados.",
+    "mastered": false
+  },
+  {
+    "id": 5,
+    "question": "Ao usar uma Instância gerenciada do banco de dados do Azure, qual é a maneira mais simples de implementar backups?\nA) Configuração manual do SQL Server\nB) Criar uma tarefa agendada para fazer backup\nC) Os backups são manipulados automaticamente",
+    "answer": "C) Os backups são manipulados automaticamente",
+    "mastered": false
+  },
+  {
+    "id": 6,
+    "question": "Qual é a melhor maneira de transferir os dados em um banco de dados PostgreSQL executado localmente para um banco de dados que executa o serviço do banco de dados do Azure para PostgreSQL?\nA) Exportar os dados do banco de dados local e importá-los manualmente para o banco de dados em execução no Azure.\nB) Carregar um arquivo de backup do banco de dados PostgreSQL no banco de dados em execução no Azure.\nC) Usar o serviço de migração de banco de dados do Azure.",
+    "answer": "C) Usar o serviço de migração de banco de dados do Azure.",
+    "mastered": false
+  },
+  {
+    "id": 7,
+    "question": "Qual afirmação descreve corretamente dados semiestruturados?\nA) Sem nenhuma estrutura ou organização interna\nB) Só é possível guardar em bancos relacionais\nC) Schema flexível: os próprios dados descrevem seus campos\nD) Schema fixo, definido sempre antes de gravar os dados",
+    "answer": "C) Schema flexível: os próprios dados descrevem seus campos",
+    "mastered": false
+  }
+]
