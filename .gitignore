@@ -15,6 +15,7 @@ pnpm-debug.log*
 # Python
 __pycache__/
 *.py[cod]
+*.pyc
 *$py.class
 *.pyo
 *.pyd
@@ -33,6 +34,7 @@ src-tauri/target/
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+data/*.bak*
 *.log
 
 # Editor / OS files
